@@ -20,6 +20,12 @@
             border-radius: 10px;
             box-shadow: 0 4px 6px rgba(0,0,0,0.1);
             text-align: center;
+            max-width: 320px;
+        }
+        .status {
+            margin-top: 10px;
+            color: #888;
+            font-size: 12px;
         }
     </style>
 </head>
@@ -28,41 +34,141 @@
         <h3>길찾기 안내</h3>
         <p>현재 위치를 확인하여<br><strong>인천운남우체국</strong>으로 안내합니다.</p>
         <p style="font-size: 0.9em; color: #666;">(위치 정보 접근을 '허용'해 주세요)</p>
+        <p class="status" id="statusText"></p>
     </div>
-
     <script>
-        function startRouting() {
-            // 브라우저가 위치 정보를 지원하는지 확인
-            if (navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(
-                    function(position) {
-                        // 1. 사용자의 현재 위치 정보 가져오기
-                        const currentLat = position.coords.latitude;
-                        const currentLon = position.coords.longitude;
-                        
-                        // 2. 목적지(인천운남우체국) 실제 좌표
-                        const destLat = 37.4768546; 
-                        const destLon = 126.5233858;
-                        const destName = encodeURIComponent("운남동우체국");
 
-                        // 3. 카카오맵 길찾기 URL 생성 (출발지: 내위치, 도착지: 운남동우체국)
-                        const url = `https://map.kakao.com/link/from/내위치,${currentLat},${currentLon}/to/${destName},${destLat},${destLon}`;
-                        
-                        // 4. 해당 URL로 페이지 자동 이동
-                        window.location.href = url;
-                    },
-                    function(error) {
-                        // 위치 정보 접근 거부 또는 에러 발생 시 처리
-                        alert("위치 정보를 가져올 수 없습니다. 권한을 허용했는지 확인해주세요.");
-                    }
-                );
-            } else {
-                alert("이 브라우저/기기에서는 위치 정보 기능을 지원하지 않습니다.");
-            }
+        // ==========================================
+        // 목적지 : 인천운남우체국(운남동우체국)
+        // ==========================================
+        const destLat = 37.4768546;
+        const destLon = 126.5233858;
+        const destName = "운남동우체국";
+
+        function setStatus(msg) {
+            const el = document.getElementById("statusText");
+            if (el) el.textContent = msg;
         }
 
-        // 페이지 로딩 시 자동으로 함수 실행
+        // 딥링크를 열어보고, 지정 시간 안에 앱이 열리지 않으면(백그라운드 전환 없으면)
+        // onFail 콜백 실행
+        function tryOpenApp(appUrl, waitMs, onFail) {
+
+            let appOpened = false;
+
+            const handleVisibilityChange = function() {
+                if (document.hidden) {
+                    appOpened = true;
+                }
+            };
+
+            document.addEventListener("visibilitychange", handleVisibilityChange);
+
+            window.location.href = appUrl;
+
+            setTimeout(function() {
+
+                document.removeEventListener("visibilitychange", handleVisibilityChange);
+
+                if (!appOpened) {
+                    onFail();
+                }
+
+            }, waitMs);
+        }
+
+        // 카카오맵, 네이버맵, 구글맵 앱이 모두 없을 때 카카오맵 설치 페이지로 이동
+        function goToKakaoMapInstall() {
+
+            setStatus("설치된 지도 앱이 없어 카카오맵 설치 페이지로 이동합니다...");
+
+            const ua = navigator.userAgent || navigator.vendor || "";
+            const isIOS = /iPad|iPhone|iPod/.test(ua);
+
+            const androidUrl = "https://play.google.com/store/apps/details?id=net.daum.android.map";
+            const iosUrl = "https://apps.apple.com/app/id304608425";
+
+            setTimeout(function() {
+                window.location.href = isIOS ? iosUrl : androidUrl;
+            }, 800);
+        }
+
+        // 구글맵 앱 시도 → 실패 시 카카오맵 설치 안내로 이동
+        function tryGoogleMap(currentLat, currentLon) {
+
+            setStatus("구글맵 앱을 확인하고 있습니다...");
+
+            const googleAppUrl =
+                `comgooglemaps://?saddr=${currentLat},${currentLon}` +
+                `&daddr=${destLat},${destLon}` +
+                `&directionsmode=driving`;
+
+            tryOpenApp(googleAppUrl, 1500, function() {
+                goToKakaoMapInstall();
+            });
+        }
+
+        // 네이버맵 앱 시도 → 실패 시 구글맵 단계로 이동
+        function tryNaverMap(currentLat, currentLon) {
+
+            setStatus("네이버맵 앱을 확인하고 있습니다...");
+
+            const naverAppUrl =
+                `nmap://route/car?slat=${currentLat}&slng=${currentLon}` +
+                `&sname=${encodeURIComponent("현재위치")}` +
+                `&dlat=${destLat}&dlng=${destLon}` +
+                `&dname=${encodeURIComponent(destName)}` +
+                `&appname=com.yeongjong.route`;
+
+            tryOpenApp(naverAppUrl, 1800, function() {
+                tryGoogleMap(currentLat, currentLon);
+            });
+        }
+
+        // 카카오맵 앱 시도 → 실패 시 네이버맵 단계로 이동
+        function tryKakaoMap(currentLat, currentLon) {
+
+            setStatus("카카오맵 앱을 확인하고 있습니다...");
+
+            const kakaoAppUrl =
+                `kakaomap://route?sp=${currentLat},${currentLon}` +
+                `&ep=${destLat},${destLon}` +
+                `&by=CAR`;
+
+            tryOpenApp(kakaoAppUrl, 1800, function() {
+                tryNaverMap(currentLat, currentLon);
+            });
+        }
+
+        function startRouting() {
+
+            if (!navigator.geolocation) {
+                alert("이 브라우저/기기에서는 위치 정보 기능을 지원하지 않습니다.");
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                function(position) {
+
+                    const currentLat = position.coords.latitude;
+                    const currentLon = position.coords.longitude;
+
+                    // 카카오맵 → 네이버맵 → 구글맵 → (전부 없으면) 카카오맵 설치 안내
+                    tryKakaoMap(currentLat, currentLon);
+                },
+                function(error) {
+                    alert("위치 정보를 가져올 수 없습니다. 권한을 허용했는지 확인해주세요.");
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
+                }
+            );
+        }
+
         window.onload = startRouting;
+
     </script>
 </body>
 </html>
